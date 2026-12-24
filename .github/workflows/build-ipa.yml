@@ -1,63 +1,30 @@
-name: Build unsigned IPA
+name: Build AdTrackerBlocker Dylib
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
-
-permissions:
-  contents: write
-
-concurrency:
-  group: starter-ipa-${{ github.ref }}
-  cancel-in-progress: false
+    branches: [ main, master ]
+  workflow_dispatch: # Allows you to click a "Run workflow" button manually on GitHub
 
 jobs:
   build:
     runs-on: macos-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Build app
-        working-directory: StarterApp
+      - name: Compile Dylib for iOS (arm64)
         run: |
-          set -o pipefail
-          xcodebuild \
-            -project StarterApp.xcodeproj \
-            -scheme StarterApp \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            MARKETING_VERSION="1.0.${{ github.run_number }}" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGN_ENTITLEMENTS="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=NO \
-            build
+          mkdir -p build
+          xcrun -sdk iphoneos clang -arch arm64 \
+            -dynamiclib \
+            -fobjc-arc \
+            -framework Foundation \
+            -install_name @executable_path/AdTrackerBlocker.dylib \
+            src/Tweak.m -o build/AdTrackerBlocker.dylib
 
-      - name: Package unsigned IPA
-        run: |
-          set -euo pipefail
-          APP="StarterApp/build/Build/Products/Release-iphoneos/StarterApp.app"
-          if [ ! -d "$APP" ]; then
-            echo "App not found at $APP"
-            exit 1
-          fi
-          rm -rf Payload StarterApp-unsigned.ipa
-          mkdir -p Payload
-          cp -R "$APP" Payload/
-          zip -qry StarterApp-unsigned.ipa Payload/
-          lipo -archs "Payload/StarterApp.app/StarterApp" || true
-          ls -lh StarterApp-unsigned.ipa
-
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="ipa-${{ github.run_number }}"
-          gh release create "$TAG" StarterApp-unsigned.ipa \
-            --title "StarterApp $TAG" \
-            --notes "Unsigned StarterApp IPA (arm64, iOS 17+), version 1.0.${{ github.run_number }} (build ${{ github.run_number }})."
+      - name: Upload Compiled Dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: AdTrackerBlocker-dylib
+          path: build/AdTrackerBlocker.dylib
