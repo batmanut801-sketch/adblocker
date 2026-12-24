@@ -3,28 +3,50 @@ name: Build AdTrackerBlocker Dylib
 on:
   push:
     branches: [ main, master ]
-  workflow_dispatch: # Allows you to click a "Run workflow" button manually on GitHub
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Show Xcode version
+        run: xcodebuild -version
+
       - name: Compile Dylib for iOS (arm64)
         run: |
+          set -euo pipefail
+          ls -l tweak.m
           mkdir -p build
           xcrun -sdk iphoneos clang -arch arm64 \
+            -miphoneos-version-min=13.0 \
             -dynamiclib \
             -fobjc-arc \
             -framework Foundation \
             -install_name @executable_path/AdTrackerBlocker.dylib \
-            src/Tweak.m -o build/AdTrackerBlocker.dylib
+            tweak.m -o build/AdTrackerBlocker.dylib
+          file build/AdTrackerBlocker.dylib
+          lipo -info build/AdTrackerBlocker.dylib
 
       - name: Upload Compiled Dylib
         uses: actions/upload-artifact@v4
         with:
           name: AdTrackerBlocker-dylib
           path: build/AdTrackerBlocker.dylib
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="dylib-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" build/AdTrackerBlocker.dylib \
+            --title "AdTrackerBlocker $TAG" \
+            --notes "Unsigned arm64 iOS dylib for AdTrackerBlocker." || \
+          gh release upload "$TAG" build/AdTrackerBlocker.dylib --clobber
